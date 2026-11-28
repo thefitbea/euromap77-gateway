@@ -3,12 +3,14 @@ import json
 import os
 import psycopg
 from asyncua import Client
+from buffer import StoreAndForwardBuffer
 
 OPCUA_URL = os.getenv("OPCUA_URL", "opc.tcp://sim_press:4840/euromap77/imm01/")
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://gateway:gateway_password@localhost:5432/euromap77")
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://gateway:gateway_password@postgres:5432/euromap77")
 NAMESPACE_URI = os.getenv("NAMESPACE_URI", "http://euromap.org/euromap77/imm01")
 MACHINE_ID = os.getenv("MACHINE_ID", "IMM-01")
 POLL_INTERVAL_S = float(os.getenv("POLL_INTERVAL_S", "2.0"))
+BUFFER_DB_PATH = os.getenv("BUFFER_DB_PATH", "/tmp/euromap77_buffer.db")
 
 
 def validate_cycle(payload: dict) -> tuple[bool, str]:
@@ -82,6 +84,24 @@ def write_cycle(conn: psycopg.Connection, machine_id: str, payload: dict) -> Non
     conn.commit()
 
 
+def flush_buffer(conn: psycopg.Connection, buf: StoreAndForwardBuffer) -> int:
+    flushed = 0
+    while True:
+        batch = buf.peek_batch(limit=50)
+        if not batch:
+            break
+        done_ids: list[int] = []
+        for item in batch:
+            if item["event_type"] == "cycle":
+                write_cycle(conn, item["machine_id"], item["payload"])
+            else:
+                write_dead_letter(conn, item["machine_id"], item["payload"], item["reason"] or "Unknown")
+            done_ids.append(item["id"])
+        buf.delete_ids(done_ids)
+        flushed += len(done_ids)
+    return flushed
+
+
 async def read_snapshot(client: Client, idx: int) -> dict:
     root = client.nodes.objects
     imm = await root.get_child([f"{idx}:{MACHINE_ID}"])
@@ -102,32 +122,52 @@ async def read_snapshot(client: Client, idx: int) -> dict:
 
 
 async def run_ingestor() -> None:
+    buf = StoreAndForwardBuffer(BUFFER_DB_PATH)
     last_seen_cycle = -1
+    db_conn: psycopg.Connection | None = None
+
     while True:
         try:
-            with psycopg.connect(DATABASE_URL) as db_conn:
-                async with Client(url=OPCUA_URL) as client:
-                    idx = await client.get_namespace_index(NAMESPACE_URI)
-                    print(f"[ingestor] Connected to {OPCUA_URL} (ns={idx}) and PostgreSQL")
+            async with Client(url=OPCUA_URL) as client:
+                idx = await client.get_namespace_index(NAMESPACE_URI)
+                print(f"[ingestor] Connected to {OPCUA_URL} (ns={idx})")
 
-                    while True:
-                        snapshot = await read_snapshot(client, idx)
-                        cycle_num = snapshot.get("cycle_counter")
+                while True:
+                    snapshot = await read_snapshot(client, idx)
+                    cycle_num = snapshot.get("cycle_counter")
 
-                        if cycle_num is not None and cycle_num != last_seen_cycle:
-                            is_valid, reason = validate_cycle(snapshot)
+                    if cycle_num is not None and cycle_num != last_seen_cycle:
+                        is_valid, reason = validate_cycle(snapshot)
+                        event_type = "cycle" if is_valid else "dlq"
+                        last_seen_cycle = cycle_num
+
+                        try:
+                            if db_conn is None or db_conn.closed:
+                                db_conn = psycopg.connect(DATABASE_URL)
+                            flushed = flush_buffer(db_conn, buf)
+                            if flushed:
+                                print(f"[ingestor] Flushed {flushed} buffered event(s) to PostgreSQL")
+
                             if is_valid:
                                 write_cycle(db_conn, MACHINE_ID, snapshot)
                                 print(f"[ingestor] Saved cycle {cycle_num} ({snapshot['machine_status']})")
                             else:
                                 write_dead_letter(db_conn, MACHINE_ID, snapshot, reason)
                                 print(f"[ingestor] DLQ cycle {cycle_num}: {reason}")
-                            last_seen_cycle = cycle_num
+                        except (psycopg.Error, OSError) as db_exc:
+                            if db_conn is not None and not db_conn.closed:
+                                try:
+                                    db_conn.close()
+                                except Exception:
+                                    pass
+                            db_conn = None
+                            buf.enqueue(event_type, MACHINE_ID, snapshot, reason if not is_valid else None)
+                            print(f"[ingestor] DB offline ({db_exc}); buffered cycle {cycle_num} (queued={buf.count()})")
 
-                        await asyncio.sleep(POLL_INTERVAL_S)
+                    await asyncio.sleep(POLL_INTERVAL_S)
 
         except Exception as exc:
-            print(f"[ingestor] Error: {exc}. Retrying in 3s...")
+            print(f"[ingestor] OPC UA error: {exc}. Retrying in 3s...")
             await asyncio.sleep(3.0)
 
 
