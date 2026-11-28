@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import json
 import os
+
 import psycopg
 from asyncua import Client
 from buffer import StoreAndForwardBuffer
@@ -156,17 +158,15 @@ async def run_ingestor() -> None:
                                 print(f"[ingestor] DLQ cycle {cycle_num}: {reason}")
                         except (psycopg.Error, OSError) as db_exc:
                             if db_conn is not None and not db_conn.closed:
-                                try:
+                                with contextlib.suppress(psycopg.Error, OSError):
                                     db_conn.close()
-                                except Exception:
-                                    pass
                             db_conn = None
                             buf.enqueue(event_type, MACHINE_ID, snapshot, reason if not is_valid else None)
                             print(f"[ingestor] DB offline ({db_exc}); buffered cycle {cycle_num} (queued={buf.count()})")
 
                     await asyncio.sleep(POLL_INTERVAL_S)
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             print(f"[ingestor] OPC UA error: {exc}. Retrying in 3s...")
             await asyncio.sleep(3.0)
 

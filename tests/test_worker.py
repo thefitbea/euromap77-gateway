@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "ingestor"))
-from worker import validate_cycle  # noqa: E402
+from worker import validate_cycle
 
 
 def _valid_payload():

@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "ingestor"))
-from buffer import StoreAndForwardBuffer  # noqa: E402
+from buffer import StoreAndForwardBuffer
 
 
 def test_enqueue_peek_and_delete_fifo(tmp_path):
