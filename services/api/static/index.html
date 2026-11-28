@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EUROMAP 77 Gateway — IMM-01</title>
+  <style>
+    :root {
+      --baltic: #05668d;
+      --cerulean: #427aa1;
+      --alice: #ebf2fa;
+      --sage: #679436;
+      --lime: #a5be00;
+      --surface: #ffffff;
+      --ink: #0f293a;
+      --muted: #527187;
+      --danger: #c83e3b;
+      --danger-bg: #fdecec;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--alice);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    .topbar {
+      background: linear-gradient(135deg, var(--baltic), var(--cerulean));
+      color: #fff;
+      padding: 18px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 14px rgba(5, 102, 141, 0.18);
+    }
+    .brand h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; }
+    .brand .sub { font-size: 0.8rem; color: rgba(235, 242, 250, 0.85); margin-top: 3px; }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--lime);
+      box-shadow: 0 0 0 3px rgba(165, 190, 0, 0.35);
+    }
+    .dot.err { background: #ff6b6b; box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.35); }
+    .container { max-width: 1280px; margin: 0 auto; padding: 24px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .kpi {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border: 1px solid rgba(66, 122, 161, 0.16);
+      border-top: 4px solid var(--cerulean);
+      box-shadow: 0 2px 8px rgba(5, 102, 141, 0.06);
+    }
+    .kpi.baltic { border-top-color: var(--baltic); }
+    .kpi.sage { border-top-color: var(--sage); }
+    .kpi.lime { border-top-color: var(--lime); }
+    .kpi.danger { border-top-color: var(--danger); }
+    .kpi-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .kpi-val { font-size: 1.65rem; font-weight: 800; margin-top: 6px; color: var(--baltic); font-variant-numeric: tabular-nums; }
+    .kpi.sage .kpi-val { color: var(--sage); }
+    .kpi.danger .kpi-val { color: var(--danger); }
+    .chart-card {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 22px;
+      border: 1px solid rgba(66, 122, 161, 0.16);
+      box-shadow: 0 2px 8px rgba(5, 102, 141, 0.06);
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .card-head h2 { font-size: 0.98rem; font-weight: 700; color: var(--baltic); }
+    .legend { display: flex; gap: 14px; font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .legend span::before {
+      content: ""; display: inline-block; width: 10px; height: 10px;
+      border-radius: 2px; margin-right: 6px; vertical-align: middle;
+    }
+    .leg-w::before { background: var(--baltic); }
+    .leg-t::before { background: var(--sage); }
+    svg.spark { width: 100%; height: 110px; display: block; }
+    .panels { display: grid; grid-template-columns: 2.1fr 1fr; gap: 20px; }
+    @media (max-width: 960px) { .panels { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border: 1px solid rgba(66, 122, 161, 0.16);
+      box-shadow: 0 2px 8px rgba(5, 102, 141, 0.06);
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+    th {
+      text-align: left;
+      padding: 9px 10px;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      border-bottom: 2px solid var(--alice);
+    }
+    td { padding: 9px 10px; border-bottom: 1px solid var(--alice); }
+    tbody tr:hover { background: rgba(235, 242, 250, 0.6); }
+    tr.alarm td { background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+    .pill {
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em;
+    }
+    .pill.ok { background: rgba(103, 148, 54, 0.14); color: var(--sage); }
+    .pill.alarm { background: rgba(200, 62, 59, 0.15); color: var(--danger); }
+    .dlq-item {
+      background: var(--alice);
+      border-left: 4px solid var(--danger);
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+    }
+    .dlq-reason { color: var(--danger); font-weight: 700; font-size: 0.8rem; margin-bottom: 4px; }
+    .dlq-raw { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.73rem; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>EUROMAP 77 IIoT Gateway — IMM-01</h1>
+      <div class="sub">OPC UA Telemetry · Python Ingestor · PostgreSQL · FastAPI</div>
+    </div>
+    <div class="status-pill"><span id="dot" class="dot"></span><span id="statusText">CONNECTING...</span></div>
+  </header>
+
+  <main class="container">
+    <section class="kpi-grid">
+      <div class="kpi baltic"><div class="kpi-label">Total Valid Cycles</div><div id="totalCycles" class="kpi-val">-</div></div>
+      <div class="kpi sage"><div class="kpi-label">Quality Rate</div><div id="qualityPct" class="kpi-val">-</div></div>
+      <div class="kpi"><div class="kpi-label">Avg Shot Weight</div><div id="avgWeight" class="kpi-val">-</div></div>
+      <div class="kpi"><div class="kpi-label">Avg Melt Temp</div><div id="avgMelt" class="kpi-val">-</div></div>
+      <div class="kpi lime"><div class="kpi-label">Avg Pressure</div><div id="avgPress" class="kpi-val">-</div></div>
+      <div class="kpi danger"><div class="kpi-label">DLQ Faults</div><div id="dlqCount" class="kpi-val">-</div></div>
+    </section>
+
+    <section class="chart-card">
+      <div class="card-head">
+        <h2>Live Telemetry Trend (Last 15 Cycles)</h2>
+        <div class="legend"><span class="leg-w">Shot Weight (g)</span><span class="leg-t">Melt Temp (°C)</span></div>
+      </div>
+      <svg id="trendChart" class="spark" viewBox="0 0 800 110" preserveAspectRatio="none"></svg>
+    </section>
+
+    <section class="panels">
+      <div class="panel">
+        <div class="card-head"><h2>Recent Injection Cycles</h2></div>
+        <table>
+          <thead>
+            <tr><th>Cycle</th><th>Status</th><th>Weight (g)</th><th>Melt (°C)</th><th>Mold (°C)</th><th>Pressure (bar)</th><th>Time (s)</th></tr>
+          </thead>
+          <tbody id="cyclesBody"></tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <div class="card-head"><h2>Dead-Letter Queue</h2></div>
+        <div id="dlqList"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function drawChart(cycles) {
+      const svg = document.getElementById('trendChart');
+      if (!cycles.length) { svg.innerHTML = ''; return; }
+      const pts = [...cycles].reverse();
+      const W = 800, H = 110, pad = 12;
+      const toPath = (vals, minV, maxV) => {
+        const span = (maxV - minV) || 1;
+        return vals.map((v, i) => {
+          const x = pad + (i / Math.max(pts.length - 1, 1)) * (W - pad * 2);
+          const y = H - pad - ((v - minV) / span) * (H - pad * 2);
+          return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(' ');
+      };
+      const weights = pts.map(c => Number(c.shot_weight_g));
+      const temps = pts.map(c => Number(c.melt_temp_c));
+      const wPath = toPath(weights, Math.min(...weights) - 0.5, Math.max(...weights) + 0.5);
+      const tPath = toPath(temps, Math.min(...temps) - 2, Math.max(...temps) + 2);
+      svg.innerHTML = `
+        <line x1="0" y1="${H/2}" x2="${W}" y2="${H/2}" stroke="#ebf2fa" stroke-width="2" />
+        <path d="${wPath}" fill="none" stroke="#05668d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="${tPath}" fill="none" stroke="#679436" stroke-width="2.5" stroke-dasharray="6 4" stroke-linecap="round" />
+      `;
+    }
+
+    async function refresh() {
+      try {
+        const [sumRes, cycRes, dlqRes] = await Promise.all([
+          fetch('/machines/IMM-01/summary'),
+          fetch('/machines/IMM-01/cycles?limit=15'),
+          fetch('/machines/IMM-01/dlq?limit=8')
+        ]);
+        const sum = await sumRes.json(), cycles = await cycRes.json(), dlq = await dlqRes.json();
+        document.getElementById('dot').className = 'dot';
+        document.getElementById('statusText').textContent = 'LIVE · ' + new Date().toLocaleTimeString();
+        document.getElementById('totalCycles').textContent = sum.total_cycles;
+        document.getElementById('qualityPct').textContent = sum.quality_pct + '%';
+        document.getElementById('avgWeight').textContent = sum.avg_shot_weight_g ? sum.avg_shot_weight_g + ' g' : '-';
+        document.getElementById('avgMelt').textContent = sum.avg_melt_temp_c ? sum.avg_melt_temp_c + ' °C' : '-';
+        document.getElementById('avgPress').textContent = sum.avg_pressure_bar ? sum.avg_pressure_bar + ' bar' : '-';
+        document.getElementById('dlqCount').textContent = sum.dlq_count;
+        drawChart(cycles);
+        document.getElementById('cyclesBody').innerHTML = cycles.map(c => `
+          <tr class="${c.is_alarm ? 'alarm' : ''}">
+            <td><strong>#${c.cycle_counter}</strong></td>
+            <td><span class="pill ${c.is_alarm ? 'alarm' : 'ok'}">${c.machine_status}</span></td>
+            <td>${c.shot_weight_g}</td>
+            <td>${c.melt_temp_c}</td>
+            <td>${c.mold_temp_c}</td>
+            <td>${c.injection_pressure_bar}</td>
+            <td>${c.cycle_time_s}</td>
+          </tr>`).join('');
+        document.getElementById('dlqList').innerHTML = dlq.length
+          ? dlq.map(d => `<div class="dlq-item"><div class="dlq-reason">#${d.id} — ${d.error_reason}</div><div class="dlq-raw">${typeof d.raw_payload === 'string' ? d.raw_payload : JSON.stringify(d.raw_payload)}</div></div>`).join('')
+          : '<div style="color:#527187;font-size:0.85rem;">No faults recorded yet.</div>';
+      } catch (err) {
+        document.getElementById('dot').className = 'dot err';
+        document.getElementById('statusText').textContent = 'DISCONNECTED';
+      }
+    }
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>
