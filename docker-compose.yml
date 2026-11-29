@@ -16,27 +16,48 @@ services:
       timeout: 5s
       retries: 10
 
-  sim_press:
+  sim_press_1:
     build: ./services/sim_press
     environment:
-      OPCUA_ENDPOINT: opc.tcp://0.0.0.0:4840/euromap77/imm01/
-      MACHINE_ID: ${MACHINE_ID:-IMM-01}
-      CYCLE_INTERVAL_S: ${POLL_INTERVAL_S:-2.0}
+      MACHINE_ID: IMM-01
+      PROFILE: healthy
+      CYCLE_INTERVAL_S: 2.0
     ports:
       - "4840:4840"
+
+  sim_press_2:
+    build: ./services/sim_press
+    environment:
+      MACHINE_ID: IMM-02
+      PROFILE: drifting
+      CYCLE_INTERVAL_S: 2.0
+    ports:
+      - "4841:4840"
+
+  sim_press_3:
+    build: ./services/sim_press
+    environment:
+      MACHINE_ID: IMM-03
+      PROFILE: faulty
+      CYCLE_INTERVAL_S: 2.0
+    ports:
+      - "4842:4840"
 
   ingestor:
     build: ./services/ingestor
     depends_on:
       postgres:
         condition: service_healthy
-      sim_press:
+      sim_press_1:
+        condition: service_started
+      sim_press_2:
+        condition: service_started
+      sim_press_3:
         condition: service_started
     environment:
-      OPCUA_URL: opc.tcp://sim_press:4840/euromap77/imm01/
       DATABASE_URL: ${DATABASE_URL:-postgresql://gateway:gateway_password@postgres:5432/euromap77}
-      MACHINE_ID: ${MACHINE_ID:-IMM-01}
-      POLL_INTERVAL_S: ${POLL_INTERVAL_S:-2.0}
+      MACHINES_CONFIG: "IMM-01=opc.tcp://sim_press_1:4840/euromap77/,IMM-02=opc.tcp://sim_press_2:4840/euromap77/,IMM-03=opc.tcp://sim_press_3:4840/euromap77/"
+      POLL_INTERVAL_S: 2.0
 
   api:
     build: ./services/api

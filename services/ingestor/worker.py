@@ -7,12 +7,27 @@ import psycopg
 from asyncua import Client
 from buffer import StoreAndForwardBuffer
 
-OPCUA_URL = os.getenv("OPCUA_URL", "opc.tcp://sim_press:4840/euromap77/imm01/")
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://gateway:gateway_password@postgres:5432/euromap77")
-NAMESPACE_URI = os.getenv("NAMESPACE_URI", "http://euromap.org/euromap77/imm01")
-MACHINE_ID = os.getenv("MACHINE_ID", "IMM-01")
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql://gateway:gateway_password@postgres:5432/euromap77",
+)
+NAMESPACE_URI = os.getenv("NAMESPACE_URI", "http://euromap.org/euromap77")
 POLL_INTERVAL_S = float(os.getenv("POLL_INTERVAL_S", "2.0"))
 BUFFER_DB_PATH = os.getenv("BUFFER_DB_PATH", "/tmp/euromap77_buffer.db")
+MACHINES_CONFIG = os.getenv(
+    "MACHINES_CONFIG",
+    "IMM-01=opc.tcp://sim_press_1:4840/euromap77/",
+)
+
+
+def parse_machines(config: str) -> list[tuple[str, str]]:
+    machines: list[tuple[str, str]] = []
+    for entry in config.split(","):
+        entry = entry.strip()
+        if "=" in entry:
+            machine_id, url = entry.split("=", 1)
+            machines.append((machine_id.strip(), url.strip()))
+    return machines
 
 
 def validate_cycle(payload: dict) -> tuple[bool, str]:
@@ -104,9 +119,8 @@ def flush_buffer(conn: psycopg.Connection, buf: StoreAndForwardBuffer) -> int:
     return flushed
 
 
-async def read_snapshot(client: Client, idx: int) -> dict:
-    root = client.nodes.objects
-    imm = await root.get_child([f"{idx}:{MACHINE_ID}"])
+async def read_snapshot(client: Client, idx: int, machine_id: str) -> dict:
+    imm = await client.nodes.objects.get_child([f"{idx}:{machine_id}"])
     status_obj = await imm.get_child([f"{idx}:MachineStatus"])
     job_obj = await imm.get_child([f"{idx}:ActiveJob"])
 
@@ -119,23 +133,26 @@ async def read_snapshot(client: Client, idx: int) -> dict:
         "injection_pressure_bar": await status_obj.get_child([f"{idx}:InjectionPressureBar"]),
         "machine_status": await status_obj.get_child([f"{idx}:Status"]),
     }
-
     return {key: await node.read_value() for key, node in nodes.items()}
 
 
-async def run_ingestor() -> None:
-    buf = StoreAndForwardBuffer(BUFFER_DB_PATH)
+async def poll_machine(
+    machine_id: str,
+    opcua_url: str,
+    buf: StoreAndForwardBuffer,
+    buf_lock: asyncio.Lock,
+) -> None:
     last_seen_cycle = -1
     db_conn: psycopg.Connection | None = None
 
     while True:
         try:
-            async with Client(url=OPCUA_URL) as client:
+            async with Client(url=opcua_url) as client:
                 idx = await client.get_namespace_index(NAMESPACE_URI)
-                print(f"[ingestor] Connected to {OPCUA_URL} (ns={idx})")
+                print(f"[ingestor:{machine_id}] Connected to {opcua_url} (ns={idx})")
 
                 while True:
-                    snapshot = await read_snapshot(client, idx)
+                    snapshot = await read_snapshot(client, idx, machine_id)
                     cycle_num = snapshot.get("cycle_counter")
 
                     if cycle_num is not None and cycle_num != last_seen_cycle:
@@ -146,29 +163,39 @@ async def run_ingestor() -> None:
                         try:
                             if db_conn is None or db_conn.closed:
                                 db_conn = psycopg.connect(DATABASE_URL)
-                            flushed = flush_buffer(db_conn, buf)
+                            async with buf_lock:
+                                flushed = flush_buffer(db_conn, buf)
                             if flushed:
-                                print(f"[ingestor] Flushed {flushed} buffered event(s) to PostgreSQL")
+                                print(f"[ingestor:{machine_id}] Flushed {flushed} buffered event(s)")
 
                             if is_valid:
-                                write_cycle(db_conn, MACHINE_ID, snapshot)
-                                print(f"[ingestor] Saved cycle {cycle_num} ({snapshot['machine_status']})")
+                                write_cycle(db_conn, machine_id, snapshot)
+                                print(f"[ingestor:{machine_id}] Saved cycle {cycle_num} ({snapshot['machine_status']})")
                             else:
-                                write_dead_letter(db_conn, MACHINE_ID, snapshot, reason)
-                                print(f"[ingestor] DLQ cycle {cycle_num}: {reason}")
+                                write_dead_letter(db_conn, machine_id, snapshot, reason)
+                                print(f"[ingestor:{machine_id}] DLQ cycle {cycle_num}: {reason}")
                         except (psycopg.Error, OSError) as db_exc:
                             if db_conn is not None and not db_conn.closed:
                                 with contextlib.suppress(psycopg.Error, OSError):
                                     db_conn.close()
                             db_conn = None
-                            buf.enqueue(event_type, MACHINE_ID, snapshot, reason if not is_valid else None)
-                            print(f"[ingestor] DB offline ({db_exc}); buffered cycle {cycle_num} (queued={buf.count()})")
+                            async with buf_lock:
+                                buf.enqueue(event_type, machine_id, snapshot, reason if not is_valid else None)
+                                queued = buf.count()
+                            print(f"[ingestor:{machine_id}] DB offline ({db_exc}); buffered cycle {cycle_num} (queued={queued})")
 
                     await asyncio.sleep(POLL_INTERVAL_S)
-
         except Exception as exc:  # noqa: BLE001
-            print(f"[ingestor] OPC UA error: {exc}. Retrying in 3s...")
+            print(f"[ingestor:{machine_id}] OPC UA error: {exc}. Retrying in 3s...")
             await asyncio.sleep(3.0)
+
+
+async def run_ingestor() -> None:
+    buf = StoreAndForwardBuffer(BUFFER_DB_PATH)
+    buf_lock = asyncio.Lock()
+    machines = parse_machines(MACHINES_CONFIG)
+    print(f"[ingestor] Starting concurrent fleet poller for {[m[0] for m in machines]}")
+    await asyncio.gather(*(poll_machine(mid, url, buf, buf_lock) for mid, url in machines))
 
 
 if __name__ == "__main__":

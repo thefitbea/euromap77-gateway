@@ -13,6 +13,7 @@ DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://gateway:gateway_password@postgres:5432/euromap77",
 )
+IDEAL_CYCLE_TIME_S = float(os.getenv("IDEAL_CYCLE_TIME_S", "14.0"))
 STATIC_DIR = Path(__file__).parent / "static"
 
 
@@ -31,7 +32,13 @@ class MachineSummary(BaseModel):
     avg_mold_temp_c: float | None
     avg_pressure_bar: float | None
     avg_cycle_time_s: float | None
+    availability_pct: float
+    performance_pct: float
     quality_pct: float
+    oee_pct: float
+    spc_mean_g: float | None
+    spc_ucl_g: float | None
+    spc_lcl_g: float | None
     dlq_count: int
 
 
@@ -86,6 +93,13 @@ def health():
     return HealthResponse(status="ok", database="reachable")
 
 
+@app.get("/machines", response_model=list[str])
+def list_machines():
+    with get_pool().connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT DISTINCT machine_id FROM injection_cycles ORDER BY machine_id ASC")
+        return [row[0] for row in cur.fetchall()]
+
+
 @app.get("/machines/{machine_id}/summary", response_model=MachineSummary)
 def machine_summary(machine_id: str):
     with get_pool().connection() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -111,10 +125,38 @@ def machine_summary(machine_id: str):
             (machine_id,),
         )
         dlq = cur.fetchone()
+        cur.execute(
+            """
+            WITH recent AS (
+                SELECT shot_weight_g
+                FROM injection_cycles
+                WHERE machine_id = %s
+                ORDER BY cycle_counter DESC
+                LIMIT 30
+            )
+            SELECT
+                AVG(shot_weight_g) AS spc_mean_g,
+                COALESCE(STDDEV_SAMP(shot_weight_g), 0) AS spc_stddev_g
+            FROM recent
+            """,
+            (machine_id,),
+        )
+        spc = cur.fetchone()
 
     total = stats["total_cycles"] or 0
     good = stats["good_cycles"] or 0
+    dlq_count = dlq["dlq_count"] or 0
+    avg_ct = float(stats["avg_cycle_time_s"]) if stats["avg_cycle_time_s"] is not None else None
+
+    availability_pct = round((total / (total + dlq_count)) * 100.0, 1) if (total + dlq_count) > 0 else 0.0
+    performance_pct = min(100.0, round((IDEAL_CYCLE_TIME_S / avg_ct) * 100.0, 1)) if avg_ct and avg_ct > 0 else 0.0
     quality_pct = round((good / total) * 100.0, 1) if total > 0 else 0.0
+    oee_pct = round((availability_pct / 100.0) * (performance_pct / 100.0) * (quality_pct / 100.0) * 100.0, 1)
+
+    spc_mean = round(float(spc["spc_mean_g"]), 2) if spc and spc["spc_mean_g"] is not None else None
+    spc_std = float(spc["spc_stddev_g"]) if spc and spc["spc_stddev_g"] is not None else 0.0
+    spc_ucl = round(spc_mean + (3.0 * spc_std), 2) if spc_mean is not None else None
+    spc_lcl = round(spc_mean - (3.0 * spc_std), 2) if spc_mean is not None else None
 
     return MachineSummary(
         machine_id=machine_id,
@@ -125,9 +167,15 @@ def machine_summary(machine_id: str):
         avg_melt_temp_c=float(stats["avg_melt_temp_c"]) if stats["avg_melt_temp_c"] is not None else None,
         avg_mold_temp_c=float(stats["avg_mold_temp_c"]) if stats["avg_mold_temp_c"] is not None else None,
         avg_pressure_bar=float(stats["avg_pressure_bar"]) if stats["avg_pressure_bar"] is not None else None,
-        avg_cycle_time_s=float(stats["avg_cycle_time_s"]) if stats["avg_cycle_time_s"] is not None else None,
+        avg_cycle_time_s=avg_ct,
+        availability_pct=availability_pct,
+        performance_pct=performance_pct,
         quality_pct=quality_pct,
-        dlq_count=dlq["dlq_count"] or 0,
+        oee_pct=oee_pct,
+        spc_mean_g=spc_mean,
+        spc_ucl_g=spc_ucl,
+        spc_lcl_g=spc_lcl,
+        dlq_count=dlq_count,
     )
 
 
