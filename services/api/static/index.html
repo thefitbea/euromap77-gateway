@@ -6,29 +6,39 @@
   <title>EUROMAP 77 Gateway — Fleet SCADA</title>
   <style>
     :root {
-      --baltic: #05668d;
-      --cerulean: #427aa1;
-      --alice: #ebf2fa;
-      --sage: #679436;
-      --moss: #a5be00;
-      --alarm: #c0392b;
-      --ink: #16324f;
-      --card: #ffffff;
+      --baltic: #05668d; --cerulean: #427aa1; --alice: #ebf2fa;
+      --sage: #679436; --moss: #a5be00; --alarm: #c0392b; --ink: #16324f; --card: #ffffff;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     body { background: var(--alice); color: var(--ink); padding: 20px; }
     header {
-      background: var(--baltic); color: #fff; padding: 16px 22px; border-radius: 10px;
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      background: var(--baltic); color: #fff; padding: 14px 20px; border-radius: 10px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
     }
-    header h1 { font-size: 1.2rem; letter-spacing: 0.4px; }
-    .controls { display: flex; align-items: center; gap: 10px; }
-    select {
-      padding: 6px 12px; border-radius: 6px; border: 2px solid var(--moss);
-      background: #fff; color: var(--baltic); font-weight: 700; font-size: 0.95rem; cursor: pointer;
+    header h1 { font-size: 1.15rem; letter-spacing: 0.3px; }
+    .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    select, .btn {
+      padding: 6px 12px; border-radius: 6px; font-weight: 700; font-size: 0.85rem; cursor: pointer; border: none;
     }
-    .badge { background: var(--sage); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
-    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin: 18px 0; }
+    select { border: 2px solid var(--moss); background: #fff; color: var(--baltic); }
+    .btn-export { background: var(--moss); color: #16324f; text-decoration: none; }
+    .btn-export:hover { filter: brightness(1.06); }
+    .btn-clear { background: #fdecea; color: var(--alarm); border: 1px solid #f5c6cb; padding: 4px 10px; font-size: 0.76rem; }
+    .btn-clear:hover { background: var(--alarm); color: #fff; }
+    .badge { background: var(--sage); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+
+    .fleet-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 14px 0; }
+    .fleet-card {
+      background: var(--card); border-radius: 9px; padding: 11px 14px; cursor: pointer;
+      border: 2px solid transparent; box-shadow: 0 2px 5px rgba(5,102,141,0.08);
+      display: flex; justify-content: space-between; align-items: center; transition: 0.15s;
+    }
+    .fleet-card.active { border-color: var(--baltic); background: #f4f9fd; }
+    .fleet-card .mid { font-weight: 800; color: var(--baltic); font-size: 0.98rem; }
+    .fleet-card .meta { font-size: 0.76rem; color: #546e7a; margin-top: 2px; }
+    .fleet-card .oee-pill { font-weight: 800; font-size: 0.85rem; padding: 4px 9px; border-radius: 6px; color: #fff; }
+
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin: 14px 0 18px; }
     .card {
       background: var(--card); border-radius: 10px; padding: 14px 16px;
       border-left: 4px solid var(--cerulean); box-shadow: 0 2px 6px rgba(5,102,141,0.08);
@@ -36,34 +46,44 @@
     .card.oee { border-left-color: var(--sage); }
     .card.spc { border-left-color: var(--moss); }
     .card.dlq { border-left-color: var(--alarm); }
-    .card .label { font-size: 0.75rem; text-transform: uppercase; color: var(--cerulean); font-weight: 700; }
-    .card .value { font-size: 1.55rem; font-weight: 800; margin-top: 4px; color: var(--baltic); }
-    .card .sub { font-size: 0.78rem; color: #546e7a; margin-top: 4px; }
+    .card .label { font-size: 0.74rem; text-transform: uppercase; color: var(--cerulean); font-weight: 700; }
+    .card .value { font-size: 1.5rem; font-weight: 800; margin-top: 4px; color: var(--baltic); }
+    .card .sub { font-size: 0.77rem; color: #546e7a; margin-top: 4px; }
+
     .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
     @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
     .panel { background: var(--card); border-radius: 10px; padding: 16px; box-shadow: 0 2px 6px rgba(5,102,141,0.08); }
-    .panel h2 { font-size: 0.95rem; color: var(--baltic); margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .panel h2 { font-size: 0.95rem; color: var(--baltic); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
     svg { width: 100%; height: 210px; background: #f8fbff; border-radius: 8px; border: 1px solid #d6e4f0; }
     table { width: 100%; border-collapse: collapse; font-size: 0.83rem; margin-top: 12px; }
     th { text-align: left; padding: 8px; background: var(--baltic); color: #fff; }
     td { padding: 7px 8px; border-bottom: 1px solid #e3ecf5; }
     tr.alarm { background: #fdecea; color: var(--alarm); font-weight: 600; }
+
     .dlq-item {
-      background: #fff5f5; border-left: 3px solid var(--alarm); padding: 8px 10px;
-      border-radius: 6px; margin-bottom: 8px; font-size: 0.8rem;
+      background: #fff8f8; border-left: 3px solid var(--alarm); padding: 9px 11px;
+      border-radius: 6px; margin-bottom: 9px; font-size: 0.8rem;
     }
-    .dlq-item code { display: block; margin-top: 4px; color: #455a64; word-break: break-all; font-size: 0.74rem; }
+    .dlq-head { font-weight: 700; color: var(--ink); margin-bottom: 5px; }
+    .dlq-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 4px; }
+    .pill { background: #edf3f8; color: var(--ink); padding: 2px 7px; border-radius: 4px; font-size: 0.73rem; font-weight: 600; }
+    .pill.bad { background: #fdecea; color: var(--alarm); }
+    details summary { cursor: pointer; font-size: 0.72rem; color: var(--cerulean); margin-top: 4px; }
+    details pre { font-size: 0.7rem; background: #f4f6f8; padding: 6px; border-radius: 4px; overflow-x: auto; margin-top: 4px; }
   </style>
 </head>
 <body>
   <header>
     <h1>EUROMAP 77 IIoT Gateway — Live Fleet SCADA</h1>
     <div class="controls">
-      <label for="machineSelect" style="font-size:0.85rem;">Press:</label>
+      <label for="machineSelect" style="font-size:0.84rem;">Press:</label>
       <select id="machineSelect"></select>
-      <span class="badge" id="liveBadge">LIVE · 2s</span>
+      <a id="exportBtn" class="btn btn-export" href="/machines/IMM-01/export.csv">Export CSV</a>
+      <span class="badge">LIVE · 2s</span>
     </div>
   </header>
+
+  <section class="fleet-strip" id="fleetStrip"></section>
 
   <section class="kpis">
     <div class="card oee">
@@ -79,7 +99,7 @@
     <div class="card spc">
       <div class="label">SPC Shot Weight (3σ)</div>
       <div class="value" id="kpiSpcMean">-- g</div>
-      <div class="sub" id="kpiSpcBounds">UCL: -- · LCL: --</div>
+      <div class="sub" id="kpiSpcBounds">UCL: -- · LCL: -- · Cpk: --</div>
     </div>
     <div class="card">
       <div class="label">Avg Melt / Pressure</div>
@@ -108,25 +128,40 @@
       </table>
     </div>
     <div class="panel">
-      <h2>Dead-Letter Queue (Latest Faults)</h2>
+      <h2>
+        <span>Dead-Letter Queue</span>
+        <button class="btn btn-clear" id="clearDlqBtn">Clear DLQ</button>
+      </h2>
       <div id="dlqList">Loading...</div>
     </div>
   </section>
 
   <script>
     let currentMachine = "IMM-01";
+    let machinesList = ["IMM-01"];
     const selectEl = document.getElementById("machineSelect");
+    const exportBtn = document.getElementById("exportBtn");
+
+    function selectMachine(mid) {
+      currentMachine = mid;
+      selectEl.value = mid;
+      exportBtn.href = `/machines/${mid}/export.csv`;
+      refresh();
+    }
 
     async function loadMachines() {
       const res = await fetch("/machines");
       const machines = await res.json();
-      const list = machines.length ? machines : ["IMM-01"];
-      if (!list.includes(currentMachine)) currentMachine = list[0];
-      selectEl.innerHTML = list.map(m => `<option value="${m}" ${m === currentMachine ? "selected" : ""}>${m}</option>`).join("");
+      machinesList = machines.length ? machines : ["IMM-01"];
+      if (!machinesList.includes(currentMachine)) currentMachine = machinesList[0];
+      selectEl.innerHTML = machinesList.map(m => `<option value="${m}" ${m === currentMachine ? "selected" : ""}>${m}</option>`).join("");
+      exportBtn.href = `/machines/${currentMachine}/export.csv`;
     }
 
-    selectEl.addEventListener("change", (e) => {
-      currentMachine = e.target.value;
+    selectEl.addEventListener("change", (e) => selectMachine(e.target.value));
+
+    document.getElementById("clearDlqBtn").addEventListener("click", async () => {
+      await fetch(`/machines/${currentMachine}/dlq`, { method: "DELETE" });
       refresh();
     });
 
@@ -134,12 +169,10 @@
       const svg = document.getElementById("spcChart");
       if (!cycles.length) { svg.innerHTML = ""; return; }
       const ordered = [...cycles].reverse();
-      const weights = ordered.map(c => c.shot_weight_g);
-      const vals = [...weights];
+      const vals = ordered.map(c => c.shot_weight_g);
       if (ucl != null) vals.push(ucl);
       if (lcl != null) vals.push(lcl);
-      const minV = Math.min(...vals) - 0.5;
-      const maxV = Math.max(...vals) + 0.5;
+      const minV = Math.min(...vals) - 0.5, maxV = Math.max(...vals) + 0.5;
       const span = Math.max(maxV - minV, 0.5);
       const mapX = (i) => 40 + (i / Math.max(ordered.length - 1, 1)) * 535;
       const mapY = (v) => 185 - ((v - minV) / span) * 160;
@@ -162,19 +195,51 @@
       const pts = ordered.map((c, i) => `${mapX(i)},${mapY(c.shot_weight_g)}`).join(" ");
       out += `<polyline fill="none" stroke="#05668d" stroke-width="2.5" points="${pts}"/>`;
       ordered.forEach((c, i) => {
-        const color = c.is_alarm ? "#c0392b" : "#427aa1";
-        out += `<circle cx="${mapX(i)}" cy="${mapY(c.shot_weight_g)}" r="3.5" fill="${color}"/>`;
+        out += `<circle cx="${mapX(i)}" cy="${mapY(c.shot_weight_g)}" r="3.5" fill="${c.is_alarm ? "#c0392b" : "#427aa1"}"/>`;
       });
       svg.innerHTML = out;
     }
 
+    function renderDlqItem(d) {
+      let p = d.raw_payload;
+      if (typeof p === "string") {
+        try { p = JSON.parse(p); } catch { p = {}; }
+      }
+      const badWeight = p.shot_weight_g != null && (p.shot_weight_g <= 0 || p.shot_weight_g > 5000);
+      return `
+        <div class="dlq-item">
+          <div class="dlq-head">#${d.id} — ${d.error_reason}</div>
+          <div class="dlq-pills">
+            ${p.cycle_counter != null ? `<span class="pill">Cycle #${p.cycle_counter}</span>` : ""}
+            ${p.shot_weight_g != null ? `<span class="pill ${badWeight ? "bad" : ""}">Weight: ${p.shot_weight_g}g</span>` : ""}
+            ${p.melt_temp_c != null ? `<span class="pill">Melt: ${p.melt_temp_c}°C</span>` : ""}
+            ${p.machine_status ? `<span class="pill bad">${p.machine_status}</span>` : ""}
+          </div>
+          <details><summary>Raw JSON</summary><pre>${JSON.stringify(p, null, 2)}</pre></details>
+        </div>`;
+    }
+
     async function refresh() {
-      const [sumRes, cycRes, dlqRes] = await Promise.all([
-        fetch(`/machines/${currentMachine}/summary`),
+      const fleetSummaries = await Promise.all(
+        machinesList.map(m => fetch(`/machines/${m}/summary`).then(r => r.json()))
+      );
+      document.getElementById("fleetStrip").innerHTML = fleetSummaries.map(fs => {
+        const bg = fs.oee_pct >= 80 ? "#679436" : fs.oee_pct >= 65 ? "#d48806" : "#c0392b";
+        return `
+          <div class="fleet-card ${fs.machine_id === currentMachine ? "active" : ""}" onclick="selectMachine('${fs.machine_id}')">
+            <div>
+              <div class="mid">${fs.machine_id}</div>
+              <div class="meta">Cycles: ${fs.total_cycles} · DLQ: ${fs.dlq_count}</div>
+            </div>
+            <div class="oee-pill" style="background:${bg};">OEE ${fs.oee_pct}%</div>
+          </div>`;
+      }).join("");
+
+      const s = fleetSummaries.find(x => x.machine_id === currentMachine) || fleetSummaries[0];
+      const [cycRes, dlqRes] = await Promise.all([
         fetch(`/machines/${currentMachine}/cycles?limit=15`),
         fetch(`/machines/${currentMachine}/dlq?limit=8`),
       ]);
-      const s = await sumRes.json();
       const cycles = await cycRes.json();
       const dlq = await dlqRes.json();
 
@@ -183,7 +248,7 @@
       document.getElementById("kpiCycles").textContent = `${s.total_cycles} / ${s.good_cycles}`;
       document.getElementById("kpiAlarms").textContent = `Alarms: ${s.alarm_cycles}`;
       document.getElementById("kpiSpcMean").textContent = s.spc_mean_g != null ? `${s.spc_mean_g} g` : "-- g";
-      document.getElementById("kpiSpcBounds").textContent = `UCL: ${s.spc_ucl_g ?? "--"} · LCL: ${s.spc_lcl_g ?? "--"}`;
+      document.getElementById("kpiSpcBounds").textContent = `UCL: ${s.spc_ucl_g ?? "--"} · LCL: ${s.spc_lcl_g ?? "--"} · Cpk: ${s.spc_cpk ?? "--"}`;
       document.getElementById("kpiMelt").textContent = s.avg_melt_temp_c != null ? `${s.avg_melt_temp_c} °C` : "-- °C";
       document.getElementById("kpiPress").textContent = `Pressure: ${s.avg_pressure_bar ?? "--"} bar`;
       document.getElementById("kpiDlq").textContent = s.dlq_count;
@@ -198,7 +263,7 @@
       `).join("");
 
       document.getElementById("dlqList").innerHTML = dlq.length
-        ? dlq.map(d => `<div class="dlq-item"><strong>#${d.id}</strong> — ${d.error_reason}<code>${JSON.stringify(d.raw_payload)}</code></div>`).join("")
+        ? dlq.map(renderDlqItem).join("")
         : `<p style="color:#679436;font-size:0.85rem;">No quarantined faults for ${currentMachine}.</p>`;
     }
 

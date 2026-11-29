@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import logging
 import os
@@ -7,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, generate_latest
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
@@ -25,6 +27,8 @@ DATABASE_URL = os.getenv(
     "postgresql://gateway:gateway_password@postgres:5432/euromap77",
 )
 IDEAL_CYCLE_TIME_S = float(os.getenv("IDEAL_CYCLE_TIME_S", "14.0"))
+SPEC_USL_G = float(os.getenv("SPEC_USL_G", "44.0"))
+SPEC_LSL_G = float(os.getenv("SPEC_LSL_G", "41.0"))
 STATIC_DIR = Path(__file__).parent / "static"
 
 
@@ -50,6 +54,7 @@ class MachineSummary(BaseModel):
     spc_mean_g: float | None
     spc_ucl_g: float | None
     spc_lcl_g: float | None
+    spc_cpk: float | None
     dlq_count: int
 
 
@@ -198,6 +203,11 @@ def machine_summary(machine_id: str):
     spc_std = float(spc["spc_stddev_g"]) if spc and spc["spc_stddev_g"] is not None else 0.0
     spc_ucl = round(spc_mean + (3.0 * spc_std), 2) if spc_mean is not None else None
     spc_lcl = round(spc_mean - (3.0 * spc_std), 2) if spc_mean is not None else None
+    spc_cpk = (
+        round(min((SPEC_USL_G - spc_mean) / (3.0 * spc_std), (spc_mean - SPEC_LSL_G) / (3.0 * spc_std)), 2)
+        if spc_mean is not None and spc_std > 0
+        else None
+    )
 
     return MachineSummary(
         machine_id=machine_id,
@@ -216,6 +226,7 @@ def machine_summary(machine_id: str):
         spc_mean_g=spc_mean,
         spc_ucl_g=spc_ucl,
         spc_lcl_g=spc_lcl,
+        spc_cpk=spc_cpk,
         dlq_count=dlq_count,
     )
 
@@ -251,3 +262,49 @@ def recent_dlq(machine_id: str, limit: int = 10):
             (machine_id, limit),
         )
         return cur.fetchall()
+
+
+@app.delete("/machines/{machine_id}/dlq")
+def clear_dlq(machine_id: str):
+    with get_pool().connection() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM dead_letter_events WHERE machine_id = %s", (machine_id,))
+        deleted = cur.rowcount
+    return {"machine_id": machine_id, "deleted": deleted}
+
+
+@app.get("/machines/{machine_id}/export.csv")
+def export_cycles_csv(machine_id: str):
+    def iter_csv():
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "cycle_counter", "machine_status", "shot_weight_g",
+            "melt_temp_c", "mold_temp_c", "injection_pressure_bar",
+            "cycle_time_s", "is_alarm",
+        ])
+        yield buf.getvalue()
+        buf.seek(0)
+        buf.truncate(0)
+
+        with get_pool().connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT cycle_counter, machine_status, shot_weight_g, melt_temp_c,
+                       mold_temp_c, injection_pressure_bar, cycle_time_s, is_alarm
+                FROM injection_cycles
+                WHERE machine_id = %s
+                ORDER BY cycle_counter DESC
+                """,
+                (machine_id,),
+            )
+            while True:
+                rows = cur.fetchmany(500)
+                if not rows:
+                    break
+                writer.writerows(rows)
+                yield buf.getvalue()
+                buf.seek(0)
+                buf.truncate(0)
+
+    headers = {"Content-Disposition": f'attachment; filename="{machine_id}_cycles.csv"'}
+    return StreamingResponse(iter_csv(), media_type="text/csv", headers=headers)

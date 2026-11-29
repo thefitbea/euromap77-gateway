@@ -84,3 +84,42 @@ def test_metrics_endpoint(monkeypatch):
     assert resp.status_code == 200
     assert "euromap77_machine_cycles_total" in resp.text
     assert "euromap77_machine_dlq_total" in resp.text
+
+
+def test_clear_dlq(monkeypatch):
+    cur = MagicMock()
+    cur.rowcount = 5
+    cur.__enter__.return_value = cur
+    conn = MagicMock()
+    conn.cursor.return_value = cur
+    conn.__enter__.return_value = conn
+    pool = MagicMock()
+    pool.connection.return_value = conn
+
+    monkeypatch.setattr(main, "pool", pool)
+    client = TestClient(main.app)
+    resp = client.delete("/machines/IMM-03/dlq")
+    assert resp.status_code == 200
+    assert resp.json() == {"machine_id": "IMM-03", "deleted": 5}
+
+
+def test_export_csv(monkeypatch):
+    cur = MagicMock()
+    cur.fetchmany.side_effect = [
+        [(10, "RUNNING", 42.5, 235.0, 55.0, 1150.0, 14.1, False)],
+        [],
+    ]
+    cur.__enter__.return_value = cur
+    conn = MagicMock()
+    conn.cursor.return_value = cur
+    conn.__enter__.return_value = conn
+    pool = MagicMock()
+    pool.connection.return_value = conn
+
+    monkeypatch.setattr(main, "pool", pool)
+    client = TestClient(main.app)
+    resp = client.get("/machines/IMM-01/export.csv")
+    assert resp.status_code == 200
+    assert "text/csv" in resp.headers["content-type"]
+    assert "cycle_counter,machine_status,shot_weight_g" in resp.text
+    assert "10,RUNNING,42.5" in resp.text
