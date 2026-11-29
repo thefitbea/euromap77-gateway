@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import logging
 import os
 
 import psycopg
@@ -14,6 +15,14 @@ DATABASE_URL = os.getenv(
 NAMESPACE_URI = os.getenv("NAMESPACE_URI", "http://euromap.org/euromap77")
 POLL_INTERVAL_S = float(os.getenv("POLL_INTERVAL_S", "2.0"))
 BUFFER_DB_PATH = os.getenv("BUFFER_DB_PATH", "/tmp/euromap77_buffer.db")
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+logger = logging.getLogger("euromap77.ingestor")
+
+
+def log_event(event: str, **fields: object) -> None:
+    logger.info(json.dumps({"service": "ingestor", "event": event, **fields}, default=str))
+
 MACHINES_CONFIG = os.getenv(
     "MACHINES_CONFIG",
     "IMM-01=opc.tcp://sim_press_1:4840/euromap77/",
@@ -149,7 +158,7 @@ async def poll_machine(
         try:
             async with Client(url=opcua_url) as client:
                 idx = await client.get_namespace_index(NAMESPACE_URI)
-                print(f"[ingestor:{machine_id}] Connected to {opcua_url} (ns={idx})")
+                log_event("opcua_connected", machine_id=machine_id, url=opcua_url, namespace_idx=idx)
 
                 while True:
                     snapshot = await read_snapshot(client, idx, machine_id)
@@ -166,14 +175,14 @@ async def poll_machine(
                             async with buf_lock:
                                 flushed = flush_buffer(db_conn, buf)
                             if flushed:
-                                print(f"[ingestor:{machine_id}] Flushed {flushed} buffered event(s)")
+                                log_event("buffer_flushed", machine_id=machine_id, count=flushed)
 
                             if is_valid:
                                 write_cycle(db_conn, machine_id, snapshot)
-                                print(f"[ingestor:{machine_id}] Saved cycle {cycle_num} ({snapshot['machine_status']})")
+                                log_event("cycle_saved", machine_id=machine_id, cycle=cycle_num, status=snapshot["machine_status"])
                             else:
                                 write_dead_letter(db_conn, machine_id, snapshot, reason)
-                                print(f"[ingestor:{machine_id}] DLQ cycle {cycle_num}: {reason}")
+                                log_event("cycle_dlq", machine_id=machine_id, cycle=cycle_num, reason=reason)
                         except (psycopg.Error, OSError) as db_exc:
                             if db_conn is not None and not db_conn.closed:
                                 with contextlib.suppress(psycopg.Error, OSError):
@@ -182,11 +191,11 @@ async def poll_machine(
                             async with buf_lock:
                                 buf.enqueue(event_type, machine_id, snapshot, reason if not is_valid else None)
                                 queued = buf.count()
-                            print(f"[ingestor:{machine_id}] DB offline ({db_exc}); buffered cycle {cycle_num} (queued={queued})")
+                            log_event("db_offline_buffered", machine_id=machine_id, cycle=cycle_num, queued=queued, error=str(db_exc))
 
                     await asyncio.sleep(POLL_INTERVAL_S)
         except Exception as exc:  # noqa: BLE001
-            print(f"[ingestor:{machine_id}] OPC UA error: {exc}. Retrying in 3s...")
+            log_event("opcua_error", machine_id=machine_id, error=str(exc))
             await asyncio.sleep(3.0)
 
 
@@ -194,7 +203,7 @@ async def run_ingestor() -> None:
     buf = StoreAndForwardBuffer(BUFFER_DB_PATH)
     buf_lock = asyncio.Lock()
     machines = parse_machines(MACHINES_CONFIG)
-    print(f"[ingestor] Starting concurrent fleet poller for {[m[0] for m in machines]}")
+    log_event("fleet_poller_started", machines=[m[0] for m in machines])
     await asyncio.gather(*(poll_machine(mid, url, buf, buf_lock) for mid, url in machines))
 
 

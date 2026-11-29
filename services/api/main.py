@@ -1,13 +1,24 @@
+import json
+import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, generate_latest
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+logger = logging.getLogger("euromap77.api")
+
+API_REQUESTS = Counter("euromap77_api_requests_total", "Total API requests", ["method", "path", "status"])
+FLEET_CYCLES = Gauge("euromap77_machine_cycles_total", "Total valid cycles per machine", ["machine_id"])
+FLEET_DLQ = Gauge("euromap77_machine_dlq_total", "Total quarantined DLQ events per machine", ["machine_id"])
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
@@ -73,6 +84,36 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="EUROMAP 77 IIoT Gateway API", lifespan=lifespan)
+
+@app.middleware("http")
+async def log_and_count_requests(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = round((time.perf_counter() - start) * 1000, 2)
+    if request.url.path != "/metrics":
+        API_REQUESTS.labels(request.method, request.url.path, str(response.status_code)).inc()
+        logger.info(json.dumps({
+            "service": "api",
+            "event": "http_request",
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "duration_ms": duration_ms,
+        }))
+    return response
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    with get_pool().connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT machine_id, COUNT(*) FROM injection_cycles GROUP BY machine_id")
+        for mid, count in cur.fetchall():
+            FLEET_CYCLES.labels(mid).set(count)
+        cur.execute("SELECT machine_id, COUNT(*) FROM dead_letter_events GROUP BY machine_id")
+        for mid, count in cur.fetchall():
+            FLEET_DLQ.labels(mid).set(count)
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
 
 
 def get_pool() -> ConnectionPool:

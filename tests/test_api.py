@@ -66,3 +66,21 @@ def test_machine_summary_oee_and_spc(monkeypatch):
     assert data["oee_pct"] == 90.0
     assert data["spc_ucl_g"] == 43.1
     assert data["spc_lcl_g"] == 41.9
+
+
+def test_metrics_endpoint(monkeypatch):
+    cur = MagicMock()
+    cur.fetchall.side_effect = [[("IMM-01", 42)], [("IMM-01", 3)]]
+    cur.__enter__.return_value = cur
+    conn = MagicMock()
+    conn.cursor.return_value = cur
+    conn.__enter__.return_value = conn
+    pool = MagicMock()
+    pool.connection.return_value = conn
+
+    monkeypatch.setattr(main, "pool", pool)
+    client = TestClient(main.app)
+    resp = client.get("/metrics")
+    assert resp.status_code == 200
+    assert "euromap77_machine_cycles_total" in resp.text
+    assert "euromap77_machine_dlq_total" in resp.text
